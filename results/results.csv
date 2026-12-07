@@ -74,3 +74,9 @@ whitebox,Engstrom2019Robustness,pgd_manual,2,20,1000,0,0.825,25.45
 whitebox,Engstrom2019Robustness,pgd_manual,4,20,1000,0,0.74,25.47
 whitebox,Engstrom2019Robustness,pgd_manual,8,20,1000,0,0.529,25.45
 whitebox,Engstrom2019Robustness,pgd_manual,16,20,1000,0,0.186,25.45
+autoattack,Standard,pgd,8,20,500,0,0.0,25.97
+autoattack,Standard,autoattack,8,0,500,0,0.0,123.12
+autoattack,Wong2020Fast,pgd,8,20,500,0,0.482,3.33
+autoattack,Wong2020Fast,autoattack,8,0,500,0,0.434,385.62
+autoattack,Engstrom2019Robustness,pgd,8,20,500,0,0.512,12.71
+autoattack,Engstrom2019Robustness,autoattack,8,0,500,0,0.48,1538.18

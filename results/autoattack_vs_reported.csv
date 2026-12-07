@@ -1,0 +1,4 @@
+model,pgd20,autoattack,gap,ci_low,ci_high,reported,reported_in_ci
+Standard,0.0,0.0,0.0,0.0,0.76,0.0,True
+Wong2020Fast,48.2,43.4,4.8,39.12,47.78,43.21,True
+Engstrom2019Robustness,51.2,48.0,3.2,43.65,52.38,49.25,True

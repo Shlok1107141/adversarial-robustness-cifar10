@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import torch
 import yaml
+from autoattack import AutoAttack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data import load_cifar10_test  # noqa: E402
@@ -39,7 +40,8 @@ def main():
     bs, dev, pgd = cfg["batch_size"], args.device, cfg["pgd"]
 
     def run(row, fn):
-        row.update(n_samples=len(x), seed=cfg["seed"])
+        row.setdefault("n_samples", len(x))
+        row["seed"] = cfg["seed"]
         if row_key(row) in done:
             return
         torch.manual_seed(cfg["seed"])  # same PGD random start for every rerun
@@ -61,7 +63,21 @@ def main():
                 run(dict(experiment="whitebox", model=name, attack=atk, eps_255=e, steps=steps),
                     lambda: robust_accuracy(model, attack, x, y, bs, dev, e / 255))
 
+        # AutoAttack (standard) at 8/255 on the first n_autoattack images; PGD-20 on the same images for a fair gap.
+        n, e = cfg["n_autoattack"], 8
+        xa, ya = x[:n], y[:n]  # prefix of the same seeded permutation
+        aa_log = Path(out).parent / "autoattack" / f"{name}.log"
+        aa_log.parent.mkdir(parents=True, exist_ok=True)
+        pgd20 = make_attack("pgd", model, e, pgd["alpha"], pgd["steps"])
+        run(dict(experiment="autoattack", model=name, attack="pgd", eps_255=e, steps=pgd["steps"], n_samples=n),
+            lambda: robust_accuracy(model, pgd20, xa, ya, bs, dev, e / 255))
+        run(dict(experiment="autoattack", model=name, attack="autoattack", eps_255=e, steps=0, n_samples=n),
+            lambda: robust_accuracy(model, lambda xb, yb: AutoAttack(
+                model, norm="Linf", eps=e / 255, version="standard", seed=cfg["seed"], device=dev,
+                log_path=str(aa_log)).run_standard_evaluation(xb, yb, bs=bs), xa, ya, n, dev, e / 255))
+
     compare_clean_to_reported(cfg, out)
+    compare_autoattack_to_reported(cfg, out)
     sanity_checks(cfg, out)
 
 
@@ -85,7 +101,34 @@ def sanity_checks(cfg, csv_path):
                 problems.append(f"{m}: hand-written PGD-{s} differs from torchattacks by >1 point at eps={e}/255")
             if e > 0 and ("fgsm", 1, e) in acc and acc[("pgd", s, e)] > acc[("fgsm", 1, e)] + tol:
                 problems.append(f"{m}: FGSM stronger than PGD-{s} at eps={e}/255")
-    print("SANITY:", "all checks passed" if not problems else "\n  " + "\n  ".join(problems))
+    aa = pd.read_csv(csv_path)
+    aa = aa[(aa.experiment == "autoattack") & (aa.seed == cfg["seed"])]
+    for m, g in aa.groupby("model"):
+        acc = dict(zip(g.attack, g.accuracy))
+        if "autoattack" in acc and acc["autoattack"] > acc["pgd"] + 1 / cfg["n_autoattack"]:
+            problems.append(f"{m}: AutoAttack weaker than PGD-{s} on the same images")
+    print("SANITY:","all checks passed" if not problems else "\n  " + "\n  ".join(problems))
+
+
+def compare_autoattack_to_reported(cfg, csv_path):
+    if "reported" not in cfg:
+        return
+    df = pd.read_csv(csv_path)
+    df = df[(df.experiment == "autoattack") & (df.n_samples == cfg["n_autoattack"]) & (df.seed == cfg["seed"])]
+    rows = []
+    for m, g in df.groupby("model", sort=False):
+        acc = dict(zip(g.attack, g.accuracy))
+        if "autoattack" not in acc:
+            continue
+        lo, hi = wilson_ci(acc["autoattack"], cfg["n_autoattack"])
+        rep = cfg["reported"][m]["autoattack"]
+        rows.append(dict(model=m, pgd20=round(100 * acc["pgd"], 2), autoattack=round(100 * acc["autoattack"], 2),
+                         gap=round(100 * (acc["pgd"] - acc["autoattack"]), 2), ci_low=round(100 * lo, 2),
+                         ci_high=round(100 * hi, 2), reported=rep, reported_in_ci=100 * lo <= rep <= 100 * hi))
+    if rows:
+        table = pd.DataFrame(rows)
+        table.to_csv(Path(csv_path).parent / "autoattack_vs_reported.csv", index=False)
+        print(table.to_string(index=False))
 
 
 def compare_clean_to_reported(cfg, csv_path):
