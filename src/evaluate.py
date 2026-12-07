@@ -44,3 +44,15 @@ def wilson_ci(acc, n, z=1.96):
     centre = (acc + z**2 / (2 * n)) / denom
     half = z * ((acc * (1 - acc) / n + z**2 / (4 * n**2)) ** 0.5) / denom
     return centre - half, centre + half
+
+
+def robust_accuracy(model, attack, x, y, batch_size, device, eps):
+    """Accuracy on adversarial examples, crafted batch by batch. Asserts the L-inf budget holds."""
+    correct = 0
+    for i in range(0, len(x), batch_size):
+        xb, yb = x[i:i + batch_size].to(device), y[i:i + batch_size].to(device)
+        adv = attack(xb, yb)
+        assert (adv - xb).abs().max() <= eps + 1e-6 and adv.min() >= 0 and adv.max() <= 1
+        with torch.no_grad():
+            correct += (model(adv).argmax(1) == yb).sum().item()
+    return correct / len(x)

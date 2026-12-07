@@ -12,7 +12,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data import load_cifar10_test  # noqa: E402
-from src.evaluate import accuracy, append_row, done_keys, row_key, wilson_ci  # noqa: E402
+from src.attacks import make_attack  # noqa: E402
+from src.evaluate import accuracy, append_row, done_keys, robust_accuracy, row_key, wilson_ci  # noqa: E402
 from src.models import get_model  # noqa: E402
 
 
@@ -35,20 +36,53 @@ def main():
     done = done_keys(out)
 
     x, y = load_cifar10_test(cfg["data_dir"], cfg["n_eval"], cfg["seed"])
-    for name in cfg["models"]:
-        row = dict(experiment="clean", model=name, attack="none", eps_255=0, steps=0,
-                   n_samples=len(x), seed=cfg["seed"])
+    bs, dev, pgd = cfg["batch_size"], args.device, cfg["pgd"]
+
+    def run(row, fn):
+        row.update(n_samples=len(x), seed=cfg["seed"])
         if row_key(row) in done:
-            print(f"skip {row_key(row)}")
-            continue
-        model = get_model(name, cfg["model_dir"], args.device)
+            return
+        torch.manual_seed(cfg["seed"])  # same PGD random start for every rerun
         t = time.time()
-        row["accuracy"] = accuracy(model, x, y, cfg["batch_size"], args.device)
+        row["accuracy"] = fn()
         row["runtime_s"] = round(time.time() - t, 2)
         append_row(out, row)
-        print(f"{name:28s} clean acc = {row['accuracy']:.4f}  ({row['runtime_s']}s, {args.device})")
+        print(f"{row['model']:24s} {row['attack']:5s} steps={row['steps']:<3} eps={row['eps_255']:>2}/255 "
+              f"acc={row['accuracy']:.4f} ({row['runtime_s']}s)", flush=True)
+
+    for name in cfg["models"]:
+        model = get_model(name, cfg["model_dir"], dev)
+        run(dict(experiment="clean", model=name, attack="none", eps_255=0, steps=0),
+            lambda: accuracy(model, x, y, bs, dev))
+        for e in cfg["eps_grid"]:
+            for atk, steps in [("fgsm", 1), ("pgd", pgd["steps"]), ("pgd", pgd["steps_sanity"])]:
+                attack = make_attack(atk, model, e, pgd["alpha"], steps)
+                run(dict(experiment="whitebox", model=name, attack=atk, eps_255=e, steps=steps),
+                    lambda: robust_accuracy(model, attack, x, y, bs, dev, e / 255))
 
     compare_clean_to_reported(cfg, out)
+    sanity_checks(cfg, out)
+
+
+def sanity_checks(cfg, csv_path):
+    """Flag the classic symptoms of gradient masking. Tolerance = 1 image of slack plus 1 point."""
+    df = pd.read_csv(csv_path)
+    df = df[(df.experiment == "whitebox") & (df.n_samples == cfg["n_eval"]) & (df.seed == cfg["seed"])]
+    tol = 0.01 + 1 / cfg["n_eval"]
+    s, s100 = cfg["pgd"]["steps"], cfg["pgd"]["steps_sanity"]
+    problems = []
+    for m, g in df.groupby("model"):
+        acc = {(r.attack, r.steps, r.eps_255): r.accuracy for r in g.itertuples()}
+        for (atk, steps) in [("fgsm", 1), ("pgd", s), ("pgd", s100)]:
+            curve = [acc[(atk, steps, e)] for e in cfg["eps_grid"] if (atk, steps, e) in acc]
+            if any(b > a + tol for a, b in zip(curve, curve[1:])):
+                problems.append(f"{m}: {atk}-{steps} accuracy rises with eps {curve}")
+        for e in cfg["eps_grid"]:
+            if ("pgd", s100, e) in acc and acc[("pgd", s100, e)] > acc[("pgd", s, e)] + tol:
+                problems.append(f"{m}: PGD-{s100} weaker than PGD-{s} at eps={e}/255")
+            if e > 0 and ("fgsm", 1, e) in acc and acc[("pgd", s, e)] > acc[("fgsm", 1, e)] + tol:
+                problems.append(f"{m}: FGSM stronger than PGD-{s} at eps={e}/255")
+    print("SANITY:", "all checks passed" if not problems else "\n  " + "\n  ".join(problems))
 
 
 def compare_clean_to_reported(cfg, csv_path):

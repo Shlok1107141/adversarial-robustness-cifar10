@@ -22,6 +22,20 @@ Work in progress. Results, figures and full reproduction instructions arrive pha
 
 Reported numbers are on the full 10,000-image test set, ours are on a fixed random subset of 1000, so differences under about 2 points are sampling noise. Source: `results/clean_vs_reported.csv`.
 
+## Phase 2: white-box FGSM and PGD (1000 images, L-infinity)
+
+![Accuracy vs epsilon](results/figures/accuracy_vs_eps.png)
+
+Accuracy (%) at ε = 8/255:
+
+| Model | Clean | FGSM | PGD-20 | PGD-100 |
+|---|---|---|---|---|
+| Standard | 94.5 | 28.4 | 0.0 | 0.0 |
+| Wong2020Fast | 83.5 | 54.3 | 46.5 | 46.1 |
+| Engstrom2019Robustness | 87.3 | 61.9 | 52.9 | 51.9 |
+
+PGD uses step size 2/255 and a random start. Every adversarial batch is asserted to stay inside the ε-ball and in [0, 1]. Automatic gradient-masking checks (accuracy never rises with ε, PGD-100 never weaker than PGD-20, FGSM never stronger than PGD-20, tolerance 1.1 points) all pass. The PGD-20 vs PGD-100 comparison per model is in `results/figures/pgd_steps_sanity.png`. Full grid: `results/results.csv`. GPU time for the whole sweep: 51 minutes on an RTX 4060 Laptop.
+
 ## Smoke test (CPU, 32 images)
 
 ```

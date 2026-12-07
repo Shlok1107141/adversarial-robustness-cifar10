@@ -1,0 +1,81 @@
+"""Figures from results/results.csv. Run: python -m src.plots"""
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+
+# Validated categorical palette (slots 1-3), plus a marker per model so identity is never color-alone.
+STYLE = {
+    "Standard": ("#257de0", "o"),
+    "Wong2020Fast": ("#f47230", "s"),
+    "Engstrom2019Robustness": ("#00b894", "^"),
+}
+INK, MUTED, GRID = "#191919", "#666666", "#e5e5e5"
+
+
+def _axes(ax, title):
+    ax.set_title(title, fontsize=11, color=INK, loc="left")
+    ax.set_xlabel("ε (× 1/255)", color=MUTED)
+    ax.grid(axis="y", color=GRID, linewidth=0.8)
+    ax.set_ylim(-2, 100)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    for s in ("left", "bottom"):
+        ax.spines[s].set_color(GRID)
+    ax.tick_params(colors=MUTED)
+
+
+def _curve(df, model, attack, steps):
+    g = df[(df.model == model) & (df.attack == attack) & (df.steps == steps)].sort_values("eps_255")
+    return g.eps_255, 100 * g.accuracy
+
+
+def accuracy_vs_eps(df, out, steps=20):
+    """Key figure: FGSM and PGD-20 accuracy vs eps for every model."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    for ax, (attack, st, title) in zip(axes, [("fgsm", 1, "FGSM"), ("pgd", steps, f"PGD-{steps}")]):
+        _axes(ax, title)
+        for model, (color, marker) in STYLE.items():
+            x, y = _curve(df, model, attack, st)
+            if len(x) == 0:
+                continue
+            ax.plot(x, y, color=color, marker=marker, markersize=6, linewidth=2)
+        # shortcut: no per-line value labels (they collide when models tie); values live in the README table
+        ax.axvline(8, color=MUTED, linewidth=0.8, linestyle=":")
+        ax.text(8.3, 97, "ε = 8/255", fontsize=8, color=MUTED)
+        ax.set_xticks(sorted(df.eps_255.unique()))
+        ax.set_xlim(-0.5, 16.5)
+    axes[0].set_ylabel("Accuracy (%)", color=MUTED)
+    fig.legend(handles=[plt.Line2D([], [], color=c, marker=m, linewidth=2, label=n) for n, (c, m) in STYLE.items()],
+               loc="lower center", ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+
+
+def pgd_steps_sanity(df, out, steps=20, steps_sanity=100):
+    """Gradient-masking check: PGD-100 should never be weaker than PGD-20."""
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
+    for ax, (model, (color, marker)) in zip(axes, STYLE.items()):
+        _axes(ax, model)
+        for st, ls, label in [(steps, "-", f"PGD-{steps}"), (steps_sanity, "--", f"PGD-{steps_sanity}")]:
+            x, y = _curve(df, model, "pgd", st)
+            ax.plot(x, y, color=color, linestyle=ls, marker=marker, markersize=5, linewidth=2, label=label)
+        ax.set_xticks(sorted(df.eps_255.unique()))
+        ax.legend(frameon=False, fontsize=8)
+    axes[0].set_ylabel("Accuracy (%)", color=MUTED)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    import os
+
+    df = pd.read_csv("results/results.csv")
+    df = df[df.experiment == "whitebox"]
+    os.makedirs("results/figures", exist_ok=True)
+    accuracy_vs_eps(df, "results/figures/accuracy_vs_eps.png")
+    pgd_steps_sanity(df, "results/figures/pgd_steps_sanity.png")
+    print("wrote results/figures/accuracy_vs_eps.png, results/figures/pgd_steps_sanity.png")
