@@ -1,0 +1,4 @@
+model,measured,ci_low,ci_high,reported,diff,reported_in_ci
+Standard,94.5,92.91,95.75,94.78,-0.28,True
+Wong2020Fast,83.5,81.07,85.67,83.34,0.16,True
+Engstrom2019Robustness,87.3,85.09,89.22,87.03,0.27,True

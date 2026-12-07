@@ -36,3 +36,11 @@ def append_row(path, row):
         if new:
             w.writeheader()
         w.writerow(row)
+
+
+def wilson_ci(acc, n, z=1.96):
+    """95% Wilson score interval for an accuracy measured on n images."""
+    denom = 1 + z**2 / n
+    centre = (acc + z**2 / (2 * n)) / denom
+    half = z * ((acc * (1 - acc) / n + z**2 / (4 * n**2)) ** 0.5) / denom
+    return centre - half, centre + half

@@ -1,0 +1,4 @@
+experiment,model,attack,eps_255,steps,n_samples,seed,accuracy,runtime_s
+clean,Standard,none,0,0,1000,0,0.945,2.43
+clean,Wong2020Fast,none,0,0,1000,0,0.835,0.25
+clean,Engstrom2019Robustness,none,0,0,1000,0,0.873,1.14
