@@ -55,7 +55,8 @@ def main():
         run(dict(experiment="clean", model=name, attack="none", eps_255=0, steps=0),
             lambda: accuracy(model, x, y, bs, dev))
         for e in cfg["eps_grid"]:
-            for atk, steps in [("fgsm", 1), ("pgd", pgd["steps"]), ("pgd", pgd["steps_sanity"])]:
+            for atk, steps in [("fgsm", 1), ("pgd", pgd["steps"]), ("pgd", pgd["steps_sanity"]),
+                               ("pgd_manual", pgd["steps"])]:
                 attack = make_attack(atk, model, e, pgd["alpha"], steps)
                 run(dict(experiment="whitebox", model=name, attack=atk, eps_255=e, steps=steps),
                     lambda: robust_accuracy(model, attack, x, y, bs, dev, e / 255))
@@ -80,6 +81,8 @@ def sanity_checks(cfg, csv_path):
         for e in cfg["eps_grid"]:
             if ("pgd", s100, e) in acc and acc[("pgd", s100, e)] > acc[("pgd", s, e)] + tol:
                 problems.append(f"{m}: PGD-{s100} weaker than PGD-{s} at eps={e}/255")
+            if ("pgd_manual", s, e) in acc and abs(acc[("pgd_manual", s, e)] - acc[("pgd", s, e)]) > 0.01:
+                problems.append(f"{m}: hand-written PGD-{s} differs from torchattacks by >1 point at eps={e}/255")
             if e > 0 and ("fgsm", 1, e) in acc and acc[("pgd", s, e)] > acc[("fgsm", 1, e)] + tol:
                 problems.append(f"{m}: FGSM stronger than PGD-{s} at eps={e}/255")
     print("SANITY:", "all checks passed" if not problems else "\n  " + "\n  ".join(problems))

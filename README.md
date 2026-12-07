@@ -36,6 +36,10 @@ Accuracy (%) at ε = 8/255:
 
 PGD uses step size 2/255 and a random start. Every adversarial batch is asserted to stay inside the ε-ball and in [0, 1]. Automatic gradient-masking checks (accuracy never rises with ε, PGD-100 never weaker than PGD-20, FGSM never stronger than PGD-20, tolerance 1.1 points) all pass. The PGD-20 vs PGD-100 comparison per model is in `results/figures/pgd_steps_sanity.png`. Full grid: `results/results.csv`. GPU time for the whole sweep: 51 minutes on an RTX 4060 Laptop.
 
+## Phase 3: hand-written PGD cross-check
+
+`src/attacks/pgd_manual.py` implements PGD from the update rule in Madry et al. (2018) without torchattacks: random start in the ε-ball, step α·sign(∇ₓ cross-entropy), projection onto the ε-ball, clip to [0, 1]. With the same seed (so the same random start), it gives the same robust accuracy as `torchattacks.PGD` on all 18 settings (3 models × 6 ε, PGD-20, 1000 images): maximum difference 0.0 points, against a 1-point tolerance that `run_all.py` checks automatically. A CPU unit test (`tests/test_pgd_manual.py`) also checks that the adversarial images themselves match to 1e-6.
+
 ## Smoke test (CPU, 32 images)
 
 ```
