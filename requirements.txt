@@ -1,9 +1,14 @@
-torch
-torchvision
+# Exact versions used for the results in this repo (Python 3.14 locally).
+# On Linux/Colab, plain `pip install -r requirements.txt` pulls the CUDA build of torch from PyPI.
+# On Windows, add: --extra-index-url https://download.pytorch.org/whl/cu132  (GPU) or .../whl/cpu
+torch==2.15.0
+torchvision==0.29.2
 robustbench @ git+https://github.com/RobustBench/robustbench.git@78fcc9e48a07a861268f295a777b975f25155964
-torchattacks
-pandas
-matplotlib
-pyyaml
-tqdm
-pytest
+torchattacks==3.5.1
+setuptools<81  # robustbench imports pkg_resources, removed in setuptools 81+
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+PyYAML==6.0.4
+tqdm==4.70.1
+pytest==9.2.0
