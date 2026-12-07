@@ -4,7 +4,7 @@ import os
 import torch
 
 # Columns that identify an experiment. A row with the same key already in the CSV means "skip".
-KEY = ["experiment", "model", "attack", "eps_255", "steps", "n_samples", "seed"]
+KEY = ["experiment", "model", "attack", "eps_255", "steps", "severity", "n_samples", "seed"]
 COLUMNS = KEY + ["accuracy", "runtime_s"]
 
 

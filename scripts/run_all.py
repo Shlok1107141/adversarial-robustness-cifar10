@@ -12,7 +12,7 @@ import yaml
 from autoattack import AutoAttack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data import load_cifar10_test  # noqa: E402
+from src.data import load_cifar10_test, load_cifar10c  # noqa: E402
 from src.attacks import make_attack  # noqa: E402
 from src.evaluate import accuracy, append_row, done_keys, robust_accuracy, row_key, wilson_ci  # noqa: E402
 from src.models import get_model  # noqa: E402
@@ -41,6 +41,7 @@ def main():
 
     def run(row, fn):
         row.setdefault("n_samples", len(x))
+        row.setdefault("severity", 0)
         row["seed"] = cfg["seed"]
         if row_key(row) in done:
             return
@@ -49,7 +50,7 @@ def main():
         row["accuracy"] = fn()
         row["runtime_s"] = round(time.time() - t, 2)
         append_row(out, row)
-        print(f"{row['model']:24s} {row['attack']:5s} steps={row['steps']:<3} eps={row['eps_255']:>2}/255 "
+        print(f"{row['model']:24s} {row['attack']:5s} steps={row['steps']:<3} eps={row['eps_255']:>2}/255 sev={row['severity']} "
               f"acc={row['accuracy']:.4f} ({row['runtime_s']}s)", flush=True)
 
     for name in cfg["models"]:
@@ -75,6 +76,15 @@ def main():
             lambda: robust_accuracy(model, lambda xb, yb: AutoAttack(
                 model, norm="Linf", eps=e / 255, version="standard", seed=cfg["seed"], device=dev,
                 log_path=str(aa_log)).run_standard_evaluation(xb, yb, bs=bs), xa, ya, n, dev, e / 255))
+
+        # CIFAR-10-C: clean accuracy on the same 1000 images, corrupted.
+        for c in cfg.get("corruptions", []):
+            for sev in cfg["severities"]:
+                def corrupted(c=c, sev=sev):
+                    xc, yc = load_cifar10c(cfg["data_dir"], c, sev, cfg["n_eval"], cfg["seed"])
+                    assert torch.equal(yc, y), "CIFAR-10-C rows must be the same images as the clean subset"
+                    return accuracy(model, xc, yc, bs, dev)
+                run(dict(experiment="corruption", model=name, attack=c, eps_255=0, steps=0, severity=sev), corrupted)
 
     compare_clean_to_reported(cfg, out)
     compare_autoattack_to_reported(cfg, out)

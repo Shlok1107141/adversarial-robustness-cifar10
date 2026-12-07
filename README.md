@@ -60,6 +60,33 @@ Robust accuracy after each AutoAttack component:
 
 Square, the gradient-free attack, breaks no image that the gradient attacks missed, and APGD-T adds 2 to 3 points over APGD-CE. That pattern indicates honest gradients rather than gradient masking. Reported numbers are from the RobustBench model cards linked above. Logs: `results/autoattack/*.log`, table: `results/autoattack_vs_reported.csv`. GPU time: about 37 minutes in total.
 
+## Phase 5 (Extension A): natural corruptions, CIFAR-10-C
+
+The same 1000 test images, corrupted with the 15 benchmark corruptions of [CIFAR-10-C](https://arxiv.org/abs/1903.12261) at severities 1, 3 and 5 (data: [Zenodo 2535967](https://zenodo.org/records/2535967), md5 verified). Labels are asserted to equal the clean subset's, so every comparison is on identical images.
+
+![CIFAR-10-C accuracy](results/figures/corruptions.png)
+
+Mean accuracy (%) over 15 corruptions:
+
+| Model | Clean | Severity 1 | Severity 3 | Severity 5 |
+|---|---|---|---|---|
+| Standard | 94.5 | 86.6 | 74.6 | 56.3 |
+| Wong2020Fast | 83.5 | 81.0 | 73.8 | 66.0 |
+| Engstrom2019Robustness | 87.3 | 85.5 | 80.3 | 71.5 |
+
+Accuracy (%) at severity 5, selected corruptions:
+
+| Corruption | Standard | Wong2020Fast | Engstrom2019Robustness |
+|---|---|---|---|
+| gaussian noise | 27.2 | 72.3 | 77.5 |
+| pixelate | 41.5 | 79.2 | 83.4 |
+| glass blur | 46.5 | 74.0 | 79.1 |
+| brightness | 90.5 | 73.3 | 82.3 |
+| fog | 72.9 | 29.3 | 37.3 |
+| contrast | 52.7 | 17.9 | 16.6 |
+
+**Finding.** L-infinity adversarial training is not uniformly "more robust". It buys large gains on high-frequency corruptions (noise, blur, pixelation: up to +50 points) and costs 35 to 44 points on low-frequency ones (fog, contrast). At mild severity the Standard model is still ahead on average; the robust models overtake it from severity 3. This matches the Fourier-perspective account of [Yin et al. 2019](https://arxiv.org/abs/1906.08988), which argues adversarial training shifts models toward low-frequency features and so leaves them exposed to low-frequency shifts. Single seed, 1000 images: per-cell 95% intervals are about ±3 points, far smaller than the effects above. Full grid in `results/results.csv` (`experiment == corruption`).
+
 ## Smoke test (CPU, 32 images)
 
 ```

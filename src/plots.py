@@ -70,12 +70,49 @@ def pgd_steps_sanity(df, out, steps=20, steps_sanity=100):
     plt.close(fig)
 
 
+def corruption_figure(df, clean, out, severity=5):
+    """Left: mean CIFAR-10-C accuracy vs severity (0 = clean). Right: per-corruption accuracy at one severity,
+    sorted by how much the PGD-trained model gains over Standard."""
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 5.2), gridspec_kw=dict(width_ratios=[1, 1.4]))
+    _axes(a1, "Mean over 15 corruptions")
+    a1.set_xlabel("Severity (0 = clean)", color=MUTED)
+    a1.set_ylabel("Accuracy (%)", color=MUTED)
+    for model, (color, marker) in STYLE.items():
+        g = df[df.model == model].groupby("severity").accuracy.mean()
+        a1.plot([0, *g.index], [100 * clean[model], *(100 * g.values)], color=color, marker=marker, linewidth=2)
+    a1.set_xticks([0, *sorted(df.severity.unique())])
+
+    p = df[df.severity == severity].pivot(index="attack", columns="model", values="accuracy") * 100
+    p = p.loc[(p["Engstrom2019Robustness"] - p["Standard"]).sort_values().index]
+    a2.set_title(f"Per corruption, severity {severity}", fontsize=11, color=INK, loc="left")
+    a2.hlines(range(len(p)), p.min(axis=1), p.max(axis=1), color=GRID, linewidth=2)
+    for model, (color, marker) in STYLE.items():
+        a2.scatter(p[model], range(len(p)), color=color, marker=marker, s=40, zorder=3, edgecolor="white", linewidth=1)
+    a2.set_yticks(range(len(p)), [c.replace("_", " ") for c in p.index], color=INK, fontsize=9)
+    a2.set_xlabel("Accuracy (%)", color=MUTED)
+    a2.set_xlim(0, 100)
+    a2.grid(axis="x", color=GRID, linewidth=0.8)
+    for s in ("top", "right", "left"):
+        a2.spines[s].set_visible(False)
+    a2.spines["bottom"].set_color(GRID)
+    a2.tick_params(colors=MUTED, length=0)
+    fig.legend(handles=[plt.Line2D([], [], color=c, marker=m, linewidth=2, label=n) for n, (c, m) in STYLE.items()],
+               loc="lower center", ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     import os
 
-    df = pd.read_csv("results/results.csv")
-    df = df[df.experiment == "whitebox"]
+    all_rows = pd.read_csv("results/results.csv")
+    df = all_rows[all_rows.experiment == "whitebox"]
     os.makedirs("results/figures", exist_ok=True)
     accuracy_vs_eps(df, "results/figures/accuracy_vs_eps.png")
     pgd_steps_sanity(df, "results/figures/pgd_steps_sanity.png")
-    print("wrote results/figures/accuracy_vs_eps.png, results/figures/pgd_steps_sanity.png")
+    corr = all_rows[all_rows.experiment == "corruption"]
+    if len(corr):
+        clean = all_rows[all_rows.experiment == "clean"].set_index("model").accuracy
+        corruption_figure(corr, clean, "results/figures/corruptions.png")
+    print("wrote figures to results/figures/")
