@@ -1,0 +1,38 @@
+import csv
+import os
+
+import torch
+
+# Columns that identify an experiment. A row with the same key already in the CSV means "skip".
+KEY = ["experiment", "model", "attack", "eps_255", "steps", "n_samples", "seed"]
+COLUMNS = KEY + ["accuracy", "runtime_s"]
+
+
+@torch.no_grad()
+def accuracy(model, x, y, batch_size, device):
+    correct = 0
+    for i in range(0, len(x), batch_size):
+        xb, yb = x[i:i + batch_size].to(device), y[i:i + batch_size].to(device)
+        correct += (model(xb).argmax(1) == yb).sum().item()
+    return correct / len(x)
+
+
+def done_keys(path):
+    if not os.path.exists(path):
+        return set()
+    with open(path, newline="") as f:
+        return {tuple(row[k] for k in KEY) for row in csv.DictReader(f)}
+
+
+def row_key(row):
+    return tuple(str(row[k]) for k in KEY)
+
+
+def append_row(path, row):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    new = not os.path.exists(path)
+    with open(path, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS)
+        if new:
+            w.writeheader()
+        w.writerow(row)

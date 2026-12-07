@@ -1,0 +1,17 @@
+# All eps / step sizes are in units of 1/255 (inputs live in [0, 1]).
+seed: 0
+data_dir: data
+model_dir: models
+results_csv: results/smoke/results.csv
+batch_size: 32
+
+models: [Standard, Wong2020Fast, Engstrom2019Robustness]
+
+n_eval: 32
+n_autoattack: 16
+
+eps_grid: [0, 1, 2, 4, 8, 16]
+pgd:
+  steps: 20
+  steps_sanity: 100
+  alpha: 2
