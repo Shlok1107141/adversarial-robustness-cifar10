@@ -19,6 +19,6 @@ def test_inputs_in_unit_range():
 
 def test_model_loads_in_eval_mode_and_beats_chance():
     x, y = load_cifar10_test("data", 32, 0)
-    model = get_model("Wong2020Fast", "models", "cpu")
+    model = get_model("Standard", "models", "cpu")
     assert not model.training
-    assert accuracy(model, x, y, 32, "cpu") > 0.5  # reported clean acc is about 83%
+    assert accuracy(model, x, y, 32, "cpu") > 0.5  # reported clean acc is about 95%
