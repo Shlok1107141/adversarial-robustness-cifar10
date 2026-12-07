@@ -87,6 +87,23 @@ Accuracy (%) at severity 5, selected corruptions:
 
 **Finding.** L-infinity adversarial training is not uniformly "more robust". It buys large gains on high-frequency corruptions (noise, blur, pixelation: up to +50 points) and costs 35 to 44 points on low-frequency ones (fog, contrast). At mild severity the Standard model is still ahead on average; the robust models overtake it from severity 3. This matches the Fourier-perspective account of [Yin et al. 2019](https://arxiv.org/abs/1906.08988), which argues adversarial training shifts models toward low-frequency features and so leaves them exposed to low-frequency shifts. Single seed, 1000 images: per-cell 95% intervals are about ±3 points, far smaller than the effects above. Full grid in `results/results.csv` (`experiment == corruption`).
 
+## Phase 6 (Extension B): transfer attacks
+
+PGD-20 perturbations are crafted on each source model and evaluated on every target (same 1000 images). The diagonal is the white-box result and is checked to equal Phase 2. A transferred (black-box) attack beating white-box PGD on its target would signal gradient masking ([Athalye et al. 2018](https://arxiv.org/abs/1802.00420)); it never does.
+
+![Transfer matrix](results/figures/transfer.png)
+
+| Source → target, ε = 8/255 | Target clean | Target under transfer | Drop |
+|---|---|---|---|
+| Standard → Wong2020Fast | 83.5 | 82.8 | 0.7 |
+| Standard → Engstrom2019Robustness | 87.3 | 86.8 | 0.5 |
+| Wong2020Fast → Standard | 94.5 | 66.4 | 28.1 |
+| Engstrom2019Robustness → Standard | 94.5 | 70.8 | 23.7 |
+
+At ε = 16/255 the asymmetry grows: perturbations from the robust models cut Standard to 12.8 and 17.3, while Standard's perturbations still leave the robust models at 81.1 and 85.5.
+
+**Finding.** Transfer is strongly asymmetric. Perturbations crafted on the Standard model, which drive it to 0%, are almost harmless to the robust models (under 1 point). Perturbations crafted on the robust models transfer well to the Standard model. One reading, consistent with [Ilyas et al. 2019](https://arxiv.org/abs/1905.02175) and [Tsipras et al. 2019](https://arxiv.org/abs/1805.12152): the Standard model's adversarial directions exploit brittle, model-specific features, while a robust model's gradient points at features that every model relies on, so its perturbations change what the image "looks like" to all of them. This is a transfer experiment, not a test of that theory. Single seed; per-cell 95% intervals are about ±3 points.
+
 ## Smoke test (CPU, 32 images)
 
 ```

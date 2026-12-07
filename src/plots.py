@@ -103,6 +103,33 @@ def corruption_figure(df, clean, out, severity=5):
     plt.close(fig)
 
 
+def transfer_figure(df, clean, out):
+    """One 3x3 matrix per eps: rows = target, columns = source of the PGD-20 perturbation (diagonal = white-box)."""
+    names = list(STYLE)
+    short = {"Standard": "Standard", "Wong2020Fast": "Wong2020Fast", "Engstrom2019Robustness": "Engstrom2019"}
+    eps_list = sorted(df.eps_255.unique())
+    fig, axes = plt.subplots(1, len(eps_list), figsize=(5.2 * len(eps_list) + 1, 4.6))
+    for ax, e in zip(axes, eps_list):
+        m = df[df.eps_255 == e].pivot(index="model", columns="attack", values="accuracy")
+        m = 100 * m.loc[names, [f"pgd_from_{n}" for n in names]].values
+        ax.imshow(m, cmap="Blues", vmin=0, vmax=100)
+        for i in range(3):
+            for j in range(3):
+                ax.text(j, i, f"{m[i, j]:.1f}", ha="center", va="center", fontsize=11,
+                        color="white" if m[i, j] > 55 else INK, fontweight="bold" if i == j else "normal")
+        ax.set_xticks(range(3), [short[n] for n in names], fontsize=9, color=INK)
+        ax.set_yticks(range(3), [f"{short[n]}\n(clean {100 * clean[n]:.1f})" for n in names], fontsize=9, color=INK)
+        ax.set_xlabel("Source (perturbation crafted on)", color=MUTED)
+        ax.set_title(f"ε = {e}/255", fontsize=11, color=INK, loc="left")
+        ax.tick_params(length=0)
+        for s in ax.spines.values():
+            s.set_visible(False)
+    axes[0].set_ylabel("Target (accuracy %)", color=MUTED)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     import os
 
@@ -115,4 +142,8 @@ if __name__ == "__main__":
     if len(corr):
         clean = all_rows[all_rows.experiment == "clean"].set_index("model").accuracy
         corruption_figure(corr, clean, "results/figures/corruptions.png")
+    tr = all_rows[all_rows.experiment == "transfer"]
+    if len(tr):
+        transfer_figure(tr, all_rows[all_rows.experiment == "clean"].set_index("model").accuracy,
+                        "results/figures/transfer.png")
     print("wrote figures to results/figures/")

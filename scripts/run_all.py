@@ -86,6 +86,23 @@ def main():
                     return accuracy(model, xc, yc, bs, dev)
                 run(dict(experiment="corruption", model=name, attack=c, eps_255=0, steps=0, severity=sev), corrupted)
 
+    # Transfer: PGD-20 crafted on a source model, evaluated on every target (diagonal = white-box).
+    models = {n: get_model(n, cfg["model_dir"], dev) for n in cfg["models"]} if cfg.get("transfer_eps") else {}
+    for e in cfg.get("transfer_eps", []):
+        for src, src_model in models.items():
+            cache = {}
+
+            def craft(src_model=src_model, e=e, cache=cache):  # crafted once per (source, eps), after run()'s seed reset
+                if "adv" not in cache:
+                    atk = make_attack("pgd", src_model, e, pgd["alpha"], pgd["steps"])
+                    cache["adv"] = torch.cat([atk(x[i:i + bs].to(dev), y[i:i + bs].to(dev)).cpu()
+                                              for i in range(0, len(x), bs)])
+                    assert (cache["adv"] - x).abs().max() <= e / 255 + 1e-6
+                return cache["adv"]
+            for tgt, tgt_model in models.items():
+                run(dict(experiment="transfer", model=tgt, attack=f"pgd_from_{src}", eps_255=e, steps=pgd["steps"]),
+                    lambda tgt_model=tgt_model, craft=craft: accuracy(tgt_model, craft(), y, bs, dev))
+
     compare_clean_to_reported(cfg, out)
     compare_autoattack_to_reported(cfg, out)
     sanity_checks(cfg, out)
@@ -98,6 +115,7 @@ def sanity_checks(cfg, csv_path):
     tol = 0.01 + 1 / cfg["n_eval"]
     s, s100 = cfg["pgd"]["steps"], cfg["pgd"]["steps_sanity"]
     problems = []
+    acc_wb = {(r.model, r.eps_255): r.accuracy for r in df[(df.attack == "pgd") & (df.steps == s)].itertuples()}
     for m, g in df.groupby("model"):
         acc = {(r.attack, r.steps, r.eps_255): r.accuracy for r in g.itertuples()}
         for (atk, steps) in [("fgsm", 1), ("pgd", s), ("pgd", s100)]:
@@ -117,7 +135,17 @@ def sanity_checks(cfg, csv_path):
         acc = dict(zip(g.attack, g.accuracy))
         if "autoattack" in acc and acc["autoattack"] > acc["pgd"] + 1 / cfg["n_autoattack"]:
             problems.append(f"{m}: AutoAttack weaker than PGD-{s} on the same images")
-    print("SANITY:","all checks passed" if not problems else "\n  " + "\n  ".join(problems))
+    tr = pd.read_csv(csv_path)
+    tr = tr[(tr.experiment == "transfer") & (tr.n_samples == cfg["n_eval"]) & (tr.seed == cfg["seed"])]
+    for r in tr.itertuples():
+        wb = acc_wb.get((r.model, r.eps_255))
+        if wb is None:
+            continue
+        if r.attack == f"pgd_from_{r.model}" and abs(r.accuracy - wb) > tol:
+            problems.append(f"{r.model}: transfer diagonal {r.accuracy} != white-box PGD-{s} {wb} at eps={r.eps_255}")
+        if r.accuracy < wb - tol:
+            problems.append(f"{r.model}: {r.attack} (black-box) beats white-box PGD-{s} at eps={r.eps_255}: masking?")
+    print("SANITY:", "all checks passed" if not problems else "\n  " + "\n  ".join(problems))
 
 
 def compare_autoattack_to_reported(cfg, csv_path):
