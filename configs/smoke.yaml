@@ -15,3 +15,5 @@ pgd:
   steps: 20
   steps_sanity: 100
   alpha: 2
+
+transfer_eps: [8]

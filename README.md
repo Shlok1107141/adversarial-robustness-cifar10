@@ -1,32 +1,48 @@
 # Adversarial Robustness on CIFAR-10: reproduction and extension
 
-**Claim (to be verified):** standard CIFAR-10 classifiers collapse under small L-infinity perturbations, while adversarially trained models keep substantial robust accuracy at ε = 8/255. Extension: does that robustness carry over to natural corruptions (CIFAR-10-C) and to transfer attacks?
+**Adversarially trained CIFAR-10 models keep 43 to 48% accuracy under AutoAttack where a standard model falls to 0%, but that robustness is narrow: they lose 35 to 44 points on fog and contrast, and adversarial examples transfer from them to a standard model while barely transferring the other way.**
 
-Work in progress. Results, figures and full reproduction instructions arrive phase by phase.
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shlok1107141/adversarial-robustness-cifar10/blob/main/notebooks/run_all_colab.ipynb)
 
-## Models (RobustBench, CIFAR-10, Linf)
+## Headline results
 
-| Model | Architecture | Training | Reported clean | Reported AutoAttack @ 8/255 | Source |
-|---|---|---|---|---|---|
-| Standard | WideResNet-28-10 | standard | 94.78 | 0.00 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Standard.json) |
-| Wong2020Fast | PreActResNet-18 | FGSM + random start ("fast" AT) | 83.34 | 43.21 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Wong2020Fast.json) |
-| Engstrom2019Robustness | ResNet-50 | PGD adversarial training (Madry et al.) | 87.03 | 49.25 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Engstrom2019Robustness.json) |
+Accuracy (%), L-infinity, ε = 8/255, fixed random subset of the CIFAR-10 test set (seed 0).
 
-## Phase 1: clean accuracy vs reported (1000 test images, seed 0)
+| Model | Clean (1000) | PGD-20 (1000) | AutoAttack (500) | Reported AutoAttack | CIFAR-10-C, severity 5 (1000) | PGD-20 transferred from Standard (1000) |
+|---|---|---|---|---|---|---|
+| Standard (WRN-28-10, standard training) | 94.5 | 0.0 | 0.0 | 0.00 | 56.3 | 0.0 (white-box) |
+| Wong2020Fast (PreActResNet-18, FGSM AT) | 83.5 | 46.5 | 43.4 | 43.21 | 66.0 | 82.8 |
+| Engstrom2019Robustness (ResNet-50, PGD AT) | 87.3 | 52.9 | 48.0 | 49.25 | 71.5 | 86.8 |
 
-| Model | Measured | 95% CI (Wilson) | Reported | Diff | Reported inside CI |
-|---|---|---|---|---|---|
-| Standard | 94.50 | 92.91 to 95.75 | 94.78 | -0.28 | yes |
-| Wong2020Fast | 83.50 | 81.07 to 85.67 | 83.34 | +0.16 | yes |
-| Engstrom2019Robustness | 87.30 | 85.09 to 89.22 | 87.03 | +0.27 | yes |
-
-Reported numbers are on the full 10,000-image test set, ours are on a fixed random subset of 1000, so differences under about 2 points are sampling noise. Source: `results/clean_vs_reported.csv`.
-
-## Phase 2: white-box FGSM and PGD (1000 images, L-infinity)
+CIFAR-10-C is the mean over the 15 benchmark corruptions. Every reported number (clean and AutoAttack) falls inside our 95% Wilson interval.
 
 ![Accuracy vs epsilon](results/figures/accuracy_vs_eps.png)
 
-Accuracy (%) at ε = 8/255:
+## Findings
+
+1. **The reproduction holds.** Standard drops to 0% under PGD by ε = 4/255. The robust models keep 46.5 and 52.9% under PGD-20 at 8/255, and AutoAttack lowers that by a further 3 to 5 points, to 43.4 and 48.0%, matching RobustBench.
+2. **No sign of gradient masking.** Accuracy never rises with ε, PGD-100 is never weaker than PGD-20, FGSM is never stronger than PGD, Square (gradient-free) breaks no image the gradient attacks missed, and no transferred attack beats white-box PGD. All of these are checked automatically on every run (`SANITY: all checks passed`).
+3. **Robustness to L-infinity attacks is not robustness to everything (Extension A).** Adversarial training gains up to 50 points on noise, blur and pixelation, but costs 35 to 44 points on fog and contrast. The robust models only overtake Standard on average from severity 3.
+
+   ![CIFAR-10-C accuracy](results/figures/corruptions.png)
+
+4. **Transfer is one-way (Extension B).** Perturbations that drive Standard to 0% cost the robust models under 1 point. Perturbations crafted on the robust models cut Standard from 94.5 to 66 to 71% at 8/255, and to 13 to 17% at 16/255.
+
+   ![Transfer matrix](results/figures/transfer.png)
+
+5. **A hand-written PGD** (`src/attacks/pgd_manual.py`, about 20 lines) gives the same accuracy as `torchattacks.PGD` on all 18 settings (difference 0.0 points).
+
+### Details per experiment
+
+**Clean accuracy (1000 images).**
+
+| Model | Measured | 95% CI (Wilson) | Reported |
+|---|---|---|---|
+| Standard | 94.50 | 92.91 to 95.75 | 94.78 |
+| Wong2020Fast | 83.50 | 81.07 to 85.67 | 83.34 |
+| Engstrom2019Robustness | 87.30 | 85.09 to 89.22 | 87.03 |
+
+**FGSM and PGD at ε = 8/255 (1000 images).** PGD uses step size 2/255 and a random start; every adversarial batch is asserted to stay inside the ε-ball and in [0, 1]. Full sweep over ε ∈ {0, 1, 2, 4, 8, 16}/255 in `results/results.csv`; PGD-20 vs PGD-100 in `results/figures/pgd_steps_sanity.png`.
 
 | Model | Clean | FGSM | PGD-20 | PGD-100 |
 |---|---|---|---|---|
@@ -34,47 +50,15 @@ Accuracy (%) at ε = 8/255:
 | Wong2020Fast | 83.5 | 54.3 | 46.5 | 46.1 |
 | Engstrom2019Robustness | 87.3 | 61.9 | 52.9 | 51.9 |
 
-PGD uses step size 2/255 and a random start. Every adversarial batch is asserted to stay inside the ε-ball and in [0, 1]. Automatic gradient-masking checks (accuracy never rises with ε, PGD-100 never weaker than PGD-20, FGSM never stronger than PGD-20, tolerance 1.1 points) all pass. The PGD-20 vs PGD-100 comparison per model is in `results/figures/pgd_steps_sanity.png`. Full grid: `results/results.csv`. GPU time for the whole sweep: 51 minutes on an RTX 4060 Laptop.
+**AutoAttack, standard version (500 images, the first 500 of the same subset).** PGD-20 is rerun on the same 500 images so the gap is measured on identical inputs.
 
-## Phase 3: hand-written PGD cross-check
-
-`src/attacks/pgd_manual.py` implements PGD from the update rule in Madry et al. (2018) without torchattacks: random start in the ε-ball, step α·sign(∇ₓ cross-entropy), projection onto the ε-ball, clip to [0, 1]. With the same seed (so the same random start), it gives the same robust accuracy as `torchattacks.PGD` on all 18 settings (3 models × 6 ε, PGD-20, 1000 images): maximum difference 0.0 points, against a 1-point tolerance that `run_all.py` checks automatically. A CPU unit test (`tests/test_pgd_manual.py`) also checks that the adversarial images themselves match to 1e-6.
-
-## Phase 4: AutoAttack (standard, ε = 8/255, 500 images)
-
-AutoAttack ([Croce & Hein 2020](https://arxiv.org/abs/2003.01690)) runs APGD-CE, APGD-T (9 target classes), FAB-T and Square (5000 queries) in sequence and keeps the per-image worst case. PGD-20 is run on the same 500 images so the gap is measured on identical inputs.
-
-| Model | PGD-20 | AutoAttack | Gap | 95% CI (Wilson) | Reported AutoAttack | Reported inside CI |
+| Model | PGD-20 | after APGD-CE | after APGD-T | after FAB-T | after Square (final) | 95% CI |
 |---|---|---|---|---|---|---|
-| Standard | 0.0 | 0.0 | 0.0 | 0.00 to 0.76 | 0.00 | yes |
-| Wong2020Fast | 48.2 | 43.4 | 4.8 | 39.12 to 47.78 | 43.21 | yes |
-| Engstrom2019Robustness | 51.2 | 48.0 | 3.2 | 43.65 to 52.38 | 49.25 | yes |
+| Standard | 0.0 | 0.0 | (not run) | (not run) | 0.0 | 0.00 to 0.76 |
+| Wong2020Fast | 48.2 | 46.6 | 43.4 | 43.4 | 43.4 | 39.12 to 47.78 |
+| Engstrom2019Robustness | 51.2 | 50.0 | 48.0 | 48.0 | 48.0 | 43.65 to 52.38 |
 
-Robust accuracy after each AutoAttack component:
-
-| Model | Clean | after APGD-CE | after APGD-T | after FAB-T | after Square |
-|---|---|---|---|---|---|
-| Standard | 94.0 | 0.0 | (not needed) | (not needed) | (not needed) |
-| Wong2020Fast | 83.6 | 46.6 | 43.4 | 43.4 | 43.4 |
-| Engstrom2019Robustness | 86.6 | 50.0 | 48.0 | 48.0 | 48.0 |
-
-Square, the gradient-free attack, breaks no image that the gradient attacks missed, and APGD-T adds 2 to 3 points over APGD-CE. That pattern indicates honest gradients rather than gradient masking. Reported numbers are from the RobustBench model cards linked above. Logs: `results/autoattack/*.log`, table: `results/autoattack_vs_reported.csv`. GPU time: about 37 minutes in total.
-
-## Phase 5 (Extension A): natural corruptions, CIFAR-10-C
-
-The same 1000 test images, corrupted with the 15 benchmark corruptions of [CIFAR-10-C](https://arxiv.org/abs/1903.12261) at severities 1, 3 and 5 (data: [Zenodo 2535967](https://zenodo.org/records/2535967), md5 verified). Labels are asserted to equal the clean subset's, so every comparison is on identical images.
-
-![CIFAR-10-C accuracy](results/figures/corruptions.png)
-
-Mean accuracy (%) over 15 corruptions:
-
-| Model | Clean | Severity 1 | Severity 3 | Severity 5 |
-|---|---|---|---|---|
-| Standard | 94.5 | 86.6 | 74.6 | 56.3 |
-| Wong2020Fast | 83.5 | 81.0 | 73.8 | 66.0 |
-| Engstrom2019Robustness | 87.3 | 85.5 | 80.3 | 71.5 |
-
-Accuracy (%) at severity 5, selected corruptions:
+**CIFAR-10-C, severity 5, selected corruptions.** Same 1000 images; labels are asserted equal to the clean subset's.
 
 | Corruption | Standard | Wong2020Fast | Engstrom2019Robustness |
 |---|---|---|---|
@@ -85,29 +69,70 @@ Accuracy (%) at severity 5, selected corruptions:
 | fog | 72.9 | 29.3 | 37.3 |
 | contrast | 52.7 | 17.9 | 16.6 |
 
-**Finding.** L-infinity adversarial training is not uniformly "more robust". It buys large gains on high-frequency corruptions (noise, blur, pixelation: up to +50 points) and costs 35 to 44 points on low-frequency ones (fog, contrast). At mild severity the Standard model is still ahead on average; the robust models overtake it from severity 3. This matches the Fourier-perspective account of [Yin et al. 2019](https://arxiv.org/abs/1906.08988), which argues adversarial training shifts models toward low-frequency features and so leaves them exposed to low-frequency shifts. Single seed, 1000 images: per-cell 95% intervals are about ±3 points, far smaller than the effects above. Full grid in `results/results.csv` (`experiment == corruption`).
+Mean over 15 corruptions at severities 1 / 3 / 5: Standard 86.6 / 74.6 / 56.3, Wong2020Fast 81.0 / 73.8 / 66.0, Engstrom2019Robustness 85.5 / 80.3 / 71.5.
 
-## Phase 6 (Extension B): transfer attacks
+**Transfer, ε = 8/255.** Rows are targets, columns are the model the PGD-20 perturbation was crafted on. The diagonal equals the white-box result.
 
-PGD-20 perturbations are crafted on each source model and evaluated on every target (same 1000 images). The diagonal is the white-box result and is checked to equal Phase 2. A transferred (black-box) attack beating white-box PGD on its target would signal gradient masking ([Athalye et al. 2018](https://arxiv.org/abs/1802.00420)); it never does.
-
-![Transfer matrix](results/figures/transfer.png)
-
-| Source → target, ε = 8/255 | Target clean | Target under transfer | Drop |
+| Target \ Source | Standard | Wong2020Fast | Engstrom2019Robustness |
 |---|---|---|---|
-| Standard → Wong2020Fast | 83.5 | 82.8 | 0.7 |
-| Standard → Engstrom2019Robustness | 87.3 | 86.8 | 0.5 |
-| Wong2020Fast → Standard | 94.5 | 66.4 | 28.1 |
-| Engstrom2019Robustness → Standard | 94.5 | 70.8 | 23.7 |
+| Standard | 0.0 | 66.4 | 70.8 |
+| Wong2020Fast | 82.8 | 46.5 | 62.4 |
+| Engstrom2019Robustness | 86.8 | 68.5 | 52.9 |
 
-At ε = 16/255 the asymmetry grows: perturbations from the robust models cut Standard to 12.8 and 17.3, while Standard's perturbations still leave the robust models at 81.1 and 85.5.
+## Reproduce
 
-**Finding.** Transfer is strongly asymmetric. Perturbations crafted on the Standard model, which drive it to 0%, are almost harmless to the robust models (under 1 point). Perturbations crafted on the robust models transfer well to the Standard model. One reading, consistent with [Ilyas et al. 2019](https://arxiv.org/abs/1905.02175) and [Tsipras et al. 2019](https://arxiv.org/abs/1805.12152): the Standard model's adversarial directions exploit brittle, model-specific features, while a robust model's gradient points at features that every model relies on, so its perturbations change what the image "looks like" to all of them. This is a transfer experiment, not a test of that theory. Single seed; per-cell 95% intervals are about ±3 points.
-
-## Smoke test (CPU, 32 images)
+Tested on Windows 11, Python 3.14, PyTorch 2.15 with CUDA, RTX 4060 Laptop (8 GB).
 
 ```
-pip install -r requirements.txt
-pytest -q
-python scripts/run_all.py --config configs/smoke.yaml --device cpu
+python -m venv .venv
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt   # see the comment at the top for the CUDA wheel index
+pytest -q                         # 5 tests, CPU
+python scripts/run_all.py         # every experiment; resume-safe, rows already in the CSV are skipped
+python -m src.plots               # figures in results/figures/
 ```
+
+Data:
+- CIFAR-10 downloads automatically into `data/`.
+- RobustBench checkpoints download automatically into `models/` from Google Drive. Drive sometimes answers "Quota exceeded"; it resets within hours.
+- CIFAR-10-C (2.9 GB) must be downloaded by hand from [Zenodo record 2535967](https://zenodo.org/records/2535967) (md5 `56bf5dcef84df0e2308c6dcbcbbd8499`) and extracted to `data/CIFAR-10-C/`. Without it, drop `corruptions` from the config.
+
+GPU time on the RTX 4060 Laptop: FGSM/PGD sweep 51 min, hand-written PGD 8 min, AutoAttack 37 min, CIFAR-10-C 2 min, transfer 3 min (about 1 h 40 min in total).
+
+Quick check on a CPU (32 images, AutoAttack on 16, no CIFAR-10-C; about 45 min on a laptop CPU, most of it PGD-100 and AutoAttack): `python scripts/run_all.py --config configs/smoke.yaml --device cpu`.
+
+Colab: `notebooks/run_all_colab.ipynb` runs the same pipeline on a Colab GPU, including the CIFAR-10-C download.
+
+## Comparison with reported numbers
+
+| Model | Clean, ours | Clean, reported | AutoAttack, ours | AutoAttack, reported | Source |
+|---|---|---|---|---|---|
+| Standard | 94.50 | 94.78 | 0.0 | 0.00 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Standard.json) |
+| Wong2020Fast | 83.50 | 83.34 | 43.4 | 43.21 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Wong2020Fast.json) |
+| Engstrom2019Robustness | 87.30 | 87.03 | 48.0 | 49.25 | [model card](https://github.com/RobustBench/robustbench/blob/78fcc9e48a07a861268f295a777b975f25155964/model_info/cifar10/Linf/Engstrom2019Robustness.json) |
+
+Reported numbers are on the full 10,000-image test set (RobustBench, pinned commit `78fcc9e`); ours are on 1000 (clean) and 500 (AutoAttack) images, so differences of a few points are sampling noise. All reported values fall inside our 95% intervals (`results/clean_vs_reported.csv`, `results/autoattack_vs_reported.csv`).
+
+## Limitations
+
+- **One seed, subsets of the test set.** 1000 images (500 for AutoAttack) give 95% intervals of about ±3 points (±4.4 for AutoAttack). There are no error bars across seeds or random restarts.
+- **Three models, three architectures.** Standard is a WRN-28-10, Wong2020Fast a PreActResNet-18, Engstrom2019Robustness a ResNet-50. Differences between them mix training method with architecture and capacity.
+- **Clean accuracy confounds the corruption comparison.** The robust models start 7 to 11 points lower on clean images; the CIFAR-10-C tables report raw accuracy, not drop relative to clean.
+- **Transfer uses plain PGD-20 from a single source.** Attacks built for transfer (momentum, input diversity, source ensembles) could narrow the asymmetry; the finding is about what PGD-20 transfers, not an upper bound.
+- **L-infinity only, AutoAttack standard version only.** No L2, no `rand` version for randomized defenses (none of these models is randomized).
+- **Interpretations are hypotheses.** The Fourier and "robust features" explanations are consistent with the data; this repo does not test them directly.
+
+## References
+
+- Goodfellow, Shlens, Szegedy. *Explaining and Harnessing Adversarial Examples.* ICLR 2015. [arXiv:1412.6572](https://arxiv.org/abs/1412.6572)
+- Madry et al. *Towards Deep Learning Models Resistant to Adversarial Attacks.* ICLR 2018. [arXiv:1706.06083](https://arxiv.org/abs/1706.06083)
+- Athalye, Carlini, Wagner. *Obfuscated Gradients Give a False Sense of Security.* ICML 2018. [arXiv:1802.00420](https://arxiv.org/abs/1802.00420)
+- Croce, Hein. *Reliable evaluation of adversarial robustness with an ensemble of diverse parameter-free attacks.* ICML 2020. [arXiv:2003.01690](https://arxiv.org/abs/2003.01690)
+- Croce et al. *RobustBench: a standardized adversarial robustness benchmark.* NeurIPS 2021 Datasets and Benchmarks. [arXiv:2010.09670](https://arxiv.org/abs/2010.09670)
+- Wong, Rice, Kolter. *Fast is better than free: Revisiting adversarial training.* ICLR 2020. [arXiv:2001.03994](https://arxiv.org/abs/2001.03994)
+- Engstrom et al. *Robustness (Python library).* 2019. [github.com/MadryLab/robustness](https://github.com/MadryLab/robustness)
+- Hendrycks, Dietterich. *Benchmarking Neural Network Robustness to Common Corruptions and Perturbations.* ICLR 2019. [arXiv:1903.12261](https://arxiv.org/abs/1903.12261)
+- Yin et al. *A Fourier Perspective on Model Robustness in Computer Vision.* NeurIPS 2019. [arXiv:1906.08988](https://arxiv.org/abs/1906.08988)
+- Ilyas et al. *Adversarial Examples Are Not Bugs, They Are Features.* NeurIPS 2019. [arXiv:1905.02175](https://arxiv.org/abs/1905.02175)
+- Tsipras et al. *Robustness May Be at Odds with Accuracy.* ICLR 2019. [arXiv:1805.12152](https://arxiv.org/abs/1805.12152)
+- Kim. *Torchattacks: A PyTorch Repository for Adversarial Attacks.* 2020. [arXiv:2010.01950](https://arxiv.org/abs/2010.01950)
