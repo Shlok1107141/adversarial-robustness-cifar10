@@ -156,7 +156,7 @@ def compare_autoattack_to_reported(cfg, csv_path):
     rows = []
     for m, g in df.groupby("model", sort=False):
         acc = dict(zip(g.attack, g.accuracy))
-        if "autoattack" not in acc:
+        if "autoattack" not in acc or m not in cfg["reported"]:  # own models have no reported numbers
             continue
         lo, hi = wilson_ci(acc["autoattack"], cfg["n_autoattack"])
         rep = cfg["reported"][m]["autoattack"]
@@ -175,7 +175,7 @@ def compare_clean_to_reported(cfg, csv_path):
     df = pd.read_csv(csv_path)
     df = df[(df.experiment == "clean") & (df.n_samples == cfg["n_eval"]) & (df.seed == cfg["seed"])]
     rows = []
-    for r in df.itertuples():
+    for r in df[df.model.isin(cfg["reported"])].itertuples():
         lo, hi = wilson_ci(r.accuracy, r.n_samples)
         rep = cfg["reported"][r.model]["clean"]
         rows.append(dict(model=r.model, measured=round(100 * r.accuracy, 2), ci_low=round(100 * lo, 2),
